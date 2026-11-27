@@ -14,6 +14,12 @@ Future<void> main() async {
   await Supabase.initialize(
     url: AppConfig.supabaseUrl,
     anonKey: AppConfig.supabaseAnonKey,
+    // Admin, buyer and supplier are all served from randomdistributor.github.io and
+    // would otherwise share one session key, so signing in to one app signed the
+    // others in as that user. Each app keeps its own session.
+    authOptions: FlutterAuthClientOptions(
+      localStorage: SharedPreferencesLocalStorage(persistSessionKey: 'rd-supplier-auth'),
+    ),
   );
   runApp(const SupplierApp());
 }

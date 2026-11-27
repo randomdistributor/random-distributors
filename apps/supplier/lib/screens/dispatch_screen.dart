@@ -101,14 +101,11 @@ class _DispatchScreenState extends State<DispatchScreen> {
           .single();
 
       final dispatchId = dispatch['id'] as String;
+      // Supplier-order and order statuses (partially / fully dispatched) are set by a
+      // database trigger from the actual quantities — see 0010_dispatch_status.sql.
       await supabase.from('dispatch_items').insert([
         for (final l in lines) {...l, 'dispatch_id': dispatchId},
       ]);
-
-      await supabase
-          .from('supplier_orders')
-          .update({'status': 'partially_dispatched'})
-          .eq('id', widget.supplierOrderId);
 
       if (mounted) Navigator.pop(context, true);
     } catch (e) {

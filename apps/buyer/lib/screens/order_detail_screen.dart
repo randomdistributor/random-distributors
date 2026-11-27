@@ -37,10 +37,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         .select('amount, mode, status')
         .eq('order_id', _orderId)
         .order('created_at');
+    final order =
+        await supabase.from('orders').select('status').eq('id', _orderId).single();
+
+    final dispatchList = (dispatches as List).cast<Map<String, dynamic>>();
+    final dispatchItems = dispatchList.isEmpty
+        ? <Map<String, dynamic>>[]
+        : ((await supabase
+                    .from('buyer_dispatch_items')
+                    .select('dispatch_id, product_code, description, qty_dispatched')
+                    .inFilter('dispatch_id', [for (final d in dispatchList) d['id']])) as List)
+            .cast<Map<String, dynamic>>();
+
     return _OrderData(
       items: (items as List).cast<Map<String, dynamic>>(),
-      dispatches: (dispatches as List).cast<Map<String, dynamic>>(),
+      dispatches: dispatchList,
+      dispatchItems: dispatchItems,
       payments: (payments as List).cast<Map<String, dynamic>>(),
+      status: order['status'] as String,
     );
   }
 
@@ -96,7 +110,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Order #${widget.order['order_no']}')),
+      appBar: AppBar(
+        title: Text('Order #${widget.order['order_no']}'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh),
+            onPressed: _reload,
+          ),
+        ],
+      ),
       body: FutureBuilder<_OrderData>(
         future: _future,
         builder: (context, snap) {
@@ -110,7 +133,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Status: ${'${widget.order['status']}'.replaceAll('_', ' ')}'),
+              Text('Status: ${data.status.replaceAll('_', ' ')}'),
               const SizedBox(height: 12),
               Text('Items', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 6),
@@ -187,6 +210,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             ],
                           ),
                           if (d['dispatch_date'] != null) Text('Date: ${d['dispatch_date']}'),
+                          for (final di in data.dispatchItems)
+                            if (di['dispatch_id'] == d['id'])
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                        child: Text(di['description'] ?? di['product_code'] ?? '')),
+                                    Text('× ${di['qty_dispatched']}',
+                                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                              ),
                           const SizedBox(height: 8),
                           if (d['status'] != 'received')
                             FilledButton.tonal(
@@ -208,6 +244,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 class _OrderData {
   final List<Map<String, dynamic>> items;
   final List<Map<String, dynamic>> dispatches;
+  final List<Map<String, dynamic>> dispatchItems;
   final List<Map<String, dynamic>> payments;
-  _OrderData({required this.items, required this.dispatches, required this.payments});
+  final String status;
+  _OrderData({
+    required this.items,
+    required this.dispatches,
+    required this.dispatchItems,
+    required this.payments,
+    required this.status,
+  });
 }

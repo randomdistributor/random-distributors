@@ -100,7 +100,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (raw.contains('below MOQ')) return 'A product is below its minimum order quantity.';
     if (raw.contains('multiple of carton')) return 'A product must be ordered in full cartons.';
     if (raw.contains('insufficient stock')) return 'A product no longer has enough stock.';
-    return 'Could not place order. Please try again.';
+    if (raw.contains('is unavailable')) {
+      return 'A product in your cart is no longer available. Remove it and try again.';
+    }
+    if (raw.contains('caller is not a buyer')) {
+      return 'Your login has expired. Please log out and log in again.';
+    }
+    return 'Could not place order: ${raw.replaceFirst(RegExp(r'^\w*Exception\(?'), '')}';
   }
 
   @override

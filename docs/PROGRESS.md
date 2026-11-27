@@ -48,6 +48,13 @@ Flutter Web build opened in a desktop browser.
       buyer has confirmed every dispatch). `settle_order` now refuses to run twice; buyer
       receipt confirmation marks the dispatch received and can't be repeated; suppliers can
       no longer read the `settlements` table (it held buyer-side amounts).
+- [x] Order status auto-advance on dispatch (`0010_dispatch_status.sql`): supplier order and
+      buyer order move to partially / fully dispatched from actual quantities.
+- [x] Each app keeps its own login session (`rd-admin-auth` / `rd-buyer-auth` /
+      `rd-supplier-auth`). All three share the randomdistributor.github.io origin, so
+      before this, logging in to one app silently switched the others to that user.
+- [x] Buyer order detail lists what each dispatch contains and has a refresh button;
+      checkout shows the real reason an order fails.
 - [ ] Product image upload (Supabase Storage bucket `product-images`)
 
 ### Payment flow (0005) — buyer submits at checkout, admin confirms
