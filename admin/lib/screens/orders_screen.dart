@@ -17,12 +17,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
   @override
   void initState() {
     super.initState();
-    _future = supabase
-        .from('orders')
-        .select('id, order_no, status, subtotal, extra_charges, total_amount, buyers(name)')
-        .order('order_no', ascending: false)
-        .then((v) => (v as List).cast<Map<String, dynamic>>());
+    _future = _load();
   }
+
+  Future<List<Map<String, dynamic>>> _load() => supabase
+      .from('orders')
+      .select('id, order_no, status, subtotal, extra_charges, total_amount, buyers(name)')
+      .order('order_no', ascending: false)
+      .then((v) => (v as List).cast<Map<String, dynamic>>());
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +59,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     onSelectChanged: (_) => Navigator.of(context)
                         .push(MaterialPageRoute(
                             builder: (_) => OrderDetailScreen(order: r)))
-                        .then((_) => setState(() {})),
+                        .then((_) => setState(() => _future = _load())),
                     cells: [
                       DataCell(Text('#${r['order_no']}')),
                       DataCell(Text((r['buyers']?['name']) ?? '—')),

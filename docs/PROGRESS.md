@@ -42,7 +42,12 @@ Flutter Web build opened in a desktop browser.
 - [x] Daily Supabase keep-alive workflow (`keepalive.yml`) to avoid free-tier pausing.
 - [x] Order detail in admin (items with both prices) + confirm/reject the buyer's
       checkout payment (`0005`, `confirm_payment` RPC)
-- [ ] Settlement UI in admin (settle_order exists; needs a button/screen)
+- [x] Settlement UI in admin — order detail has a Settlement section (`0009_settlement.sql`):
+      per-supplier ordered / dispatched / buyer-received figures from `settlement_preview`,
+      payout / buyer credit / margin totals, and a **Settle order** button (blocked until the
+      buyer has confirmed every dispatch). `settle_order` now refuses to run twice; buyer
+      receipt confirmation marks the dispatch received and can't be repeated; suppliers can
+      no longer read the `settlements` table (it held buyer-side amounts).
 - [ ] Product image upload (Supabase Storage bucket `product-images`)
 
 ### Payment flow (0005) — buyer submits at checkout, admin confirms
