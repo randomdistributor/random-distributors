@@ -7,10 +7,32 @@ name: Supabase keep-alive
 on:
   schedule:
     - cron: '23 6 * * *'   # every day at 06:23 UTC
+    - cron: '41 7 1 * *'   # 1st of each month: repo heartbeat (see below)
   workflow_dispatch:        # lets you run it manually from the Actions tab
 
 jobs:
+  # GitHub disables scheduled workflows in a public repo after 60 days with no
+  # commits — which is exactly what paused Supabase in Oct 2026. A small monthly
+  # commit keeps the repo "active" so this workflow is never switched off.
+  # [skip ci] stops the commit from triggering a redeploy of the apps.
+  heartbeat:
+    if: github.event.schedule == '41 7 1 * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit heartbeat
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/heartbeat.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/heartbeat.txt
+          git commit -m "Keep-alive heartbeat [skip ci]"
+          git push
+
   ping:
+    if: github.event.schedule != '41 7 1 * *'
     runs-on: ubuntu-latest
     steps:
       - name: Ping Random Distributors project
