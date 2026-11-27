@@ -17,14 +17,16 @@ class AuthGate extends StatelessWidget {
       builder: (context, snapshot) {
         final session = supabase.auth.currentSession;
         if (session == null) return const LoginScreen();
-        return const _AdminOnly();
+        // Keyed by user so the admin-role check re-runs whenever the signed-in user
+        // changes; otherwise a session swapped to a non-admin kept the admin shell.
+        return _AdminOnly(key: ValueKey(session.user.id));
       },
     );
   }
 }
 
 class _AdminOnly extends StatefulWidget {
-  const _AdminOnly();
+  const _AdminOnly({super.key});
 
   @override
   State<_AdminOnly> createState() => _AdminOnlyState();
