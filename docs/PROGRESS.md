@@ -34,11 +34,16 @@ Flutter Web build opened in a desktop browser.
       dashboard (see `supabase/functions/README.md`).
       Login model: mobile + PIN, mapped internally to `<mobile>@randomdistributors.app`
       (no SMS provider needed). WhatsApp OTP is a later addition.
-- [x] All three apps deployed to GitHub Pages, auto-deploy on every push to `main`
-      (`.github/workflows/deploy.yml`). Repo: github.com/randomdistributor/randomdistributor.github.io
-      - Admin:    https://randomdistributor.github.io/
-      - Buyer:    https://randomdistributor.github.io/buyer/
-      - Supplier: https://randomdistributor.github.io/supplier/
+- [x] All three apps hosted on the AWS Lightsail server (65.2.193.235, Ubuntu 24.04, nginx,
+      alongside screener.randomai.in and stats.randomai.in), auto-deployed on every push to
+      `main` (`.github/workflows/deploy.yml` builds, then rsyncs as the restricted user
+      `deploy` using the repo secret `DEPLOY_SSH_KEY`). nginx site: `deploy/nginx-distributor.conf`
+      → `/etc/nginx/sites-available/distributor`; Let's Encrypt cert via certbot (auto-renews).
+      Repo: github.com/randomdistributor/randomdistributor.github.io (GitHub Pages turned off
+      Dec 2026 — the old randomdistributor.github.io address no longer serves the apps).
+      - Admin:    https://distributor.randomai.in/
+      - Buyer:    https://distributor.randomai.in/buyer/
+      - Supplier: https://distributor.randomai.in/supplier/
 - [x] Daily Supabase keep-alive workflow (`keepalive.yml`) to avoid free-tier pausing.
 - [x] Order detail in admin (items with both prices) + confirm/reject the buyer's
       checkout payment (`0005`, `confirm_payment` RPC)
@@ -51,7 +56,7 @@ Flutter Web build opened in a desktop browser.
 - [x] Order status auto-advance on dispatch (`0010_dispatch_status.sql`): supplier order and
       buyer order move to partially / fully dispatched from actual quantities.
 - [x] Each app keeps its own login session (`rd-admin-auth` / `rd-buyer-auth` /
-      `rd-supplier-auth`). All three share the randomdistributor.github.io origin, so
+      `rd-supplier-auth`). All three share one origin (distributor.randomai.in), so
       before this, logging in to one app silently switched the others to that user.
 - [x] Buyer order detail lists what each dispatch contains and has a refresh button;
       checkout shows the real reason an order fails.

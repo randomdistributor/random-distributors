@@ -1,10 +1,13 @@
-name: Deploy apps to GitHub Pages
+name: Deploy apps to AWS server
 
-# Builds all three Flutter Web apps and publishes them to GitHub Pages:
-#   admin    -> https://randomdistributor.github.io/
-#   buyer    -> https://randomdistributor.github.io/buyer/
-#   supplier -> https://randomdistributor.github.io/supplier/
-# Runs on every push to main.
+# Builds all three Flutter Web apps and copies them to the AWS Lightsail server
+# (65.2.193.235), where nginx serves them (deploy/nginx-distributor.conf):
+#   admin    -> https://distributor.randomai.in/
+#   buyer    -> https://distributor.randomai.in/buyer/
+#   supplier -> https://distributor.randomai.in/supplier/
+# Runs on every push to main. Logs in as the restricted user "deploy", which can
+# only write /var/www/distributor (no sudo). Its private key is the repo secret
+# DEPLOY_SSH_KEY.
 
 on:
   push:
@@ -13,15 +16,13 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: deploy
   cancel-in-progress: true
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,16 +56,16 @@ jobs:
           mkdir -p public/buyer && cp -r apps/buyer/build/web/. public/buyer/
           mkdir -p public/supplier && cp -r apps/supplier/build/web/. public/supplier/
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Copy to server
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          # Pinned host key, so the deploy can't be sent to an impostor server.
+          echo "65.2.193.235 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM9CPhZE6FLX8BnIOVdx3widSGgkxNnzlJPYhL34iSSj" > ~/.ssh/known_hosts
+          # --delay-updates swaps the new files in at the end, so visitors never
+          # load a half-copied app.
+          rsync -az --delete --delay-updates \
+            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
+            public/ deploy@65.2.193.235:/var/www/distributor/
