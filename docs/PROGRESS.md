@@ -39,8 +39,9 @@ Flutter Web build opened in a desktop browser.
       `main` (`.github/workflows/deploy.yml` builds, then rsyncs as the restricted user
       `deploy` using the repo secret `DEPLOY_SSH_KEY`). nginx site: `deploy/nginx-distributor.conf`
       → `/etc/nginx/sites-available/distributor`; Let's Encrypt cert via certbot (auto-renews).
-      Repo: github.com/randomdistributor/randomdistributor.github.io (GitHub Pages turned off
-      Dec 2026 — the old randomdistributor.github.io address no longer serves the apps).
+      Repo: github.com/randomdistributor/random-distributors (renamed from
+      `randomdistributor.github.io` in Dec 2026 — GitHub won't turn Pages off for a repo with
+      that special name — and Pages then turned off, so the old address no longer serves).
       - Admin:    https://distributor.randomai.in/
       - Buyer:    https://distributor.randomai.in/buyer/
       - Supplier: https://distributor.randomai.in/supplier/
