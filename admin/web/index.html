@@ -41,6 +41,20 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!--
+    Admin, buyer and supplier share one website, and the login library announces
+    every sign-in to all tabs of a website on a channel named after the Supabase
+    project, so the last login took over every tab. Give this app its own
+    channel. Must run before the app loads.
+  -->
+  <script>
+    if (window.BroadcastChannel) {
+      const Channel = window.BroadcastChannel;
+      window.BroadcastChannel = class extends Channel {
+        constructor(name) { super('rd-admin:' + name); }
+      };
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
