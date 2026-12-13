@@ -137,11 +137,58 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
+  /// Cancelling is only possible before any supplier has shipped (cancel_order
+  /// refuses otherwise); once goods are on the way the order is settled instead.
+  Future<void> _cancel() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel this order?'),
+        content: const Text(
+            'All ordered quantity goes back into stock and the buyer\'s checkout charge is '
+            'reversed. Any payment the buyer already made stays in their wallet as credit; '
+            'a payment still waiting for confirmation is rejected.\n\n'
+            'This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep order')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel order'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    setState(() => _settling = true);
+    try {
+      await supabase.rpc('cancel_order', params: {'p_order_id': _orderId});
+      _snack('Order cancelled');
+      await _reload();
+    } catch (e) {
+      _snack('$e');
+    } finally {
+      if (mounted) setState(() => _settling = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final o = widget.order;
+    final cancellable = _status == 'created' || _status == 'sent_to_supplier';
     return Scaffold(
-      appBar: AppBar(title: Text('Order #${o['order_no']}')),
+      appBar: AppBar(
+        title: Text('Order #${o['order_no']}'),
+        actions: [
+          if (cancellable)
+            TextButton.icon(
+              onPressed: _settling ? null : _cancel,
+              icon: const Icon(Icons.cancel_outlined),
+              label: const Text('Cancel order'),
+            ),
+        ],
+      ),
       body: FutureBuilder<_Data>(
         future: _future,
         builder: (context, snap) {

@@ -56,6 +56,12 @@ Flutter Web build opened in a desktop browser.
       no longer read the `settlements` table (it held buyer-side amounts).
 - [x] Order status auto-advance on dispatch (`0010_dispatch_status.sql`): supplier order and
       buyer order move to partially / fully dispatched from actual quantities.
+- [x] Order cancellation + stock restore (`0011_cancel_and_stock.sql`, **needs applying**):
+      admin order detail has a **Cancel order** button (only before anything is dispatched).
+      `cancel_order` puts every ordered unit back in stock, reverses the buyer's checkout
+      charge, rejects a still-pending payment (confirmed payments stay as wallet credit) and
+      closes the supplier orders. `settle_order` now also returns ordered-but-never-dispatched
+      quantity to stock.
 - [x] Each app keeps its own login session (`rd-admin-auth` / `rd-buyer-auth` /
       `rd-supplier-auth`). All three share one origin (distributor.randomai.in), so
       before this, logging in to one app silently switched the others to that user.
