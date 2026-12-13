@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/doc_thumb.dart';
 import 'dispatch_screen.dart';
 
 class SupplierOrderDetailScreen extends StatefulWidget {
@@ -30,12 +31,25 @@ class _SupplierOrderDetailScreenState extends State<SupplierOrderDetailScreen> {
         .eq('supplier_order_id', _soId);
     final dispatches = await supabase
         .from('dispatches')
-        .select('id, dispatch_no, status, dispatch_date')
+        .select('id, dispatch_no, status, dispatch_date, dispatch_copy_image_url, '
+            'dispatch_bill_image_url, dispatch_items(order_item_id, qty_dispatched)')
         .eq('supplier_order_id', _soId)
         .order('dispatch_no');
+    final rows = (items as List).cast<Map<String, dynamic>>();
+    final sent = <String, int>{};
+    for (final d in (dispatches as List)) {
+      for (final line in (d['dispatch_items'] as List)) {
+        final id = line['order_item_id'] as String;
+        sent[id] = (sent[id] ?? 0) + (line['qty_dispatched'] as int);
+      }
+    }
+    for (final it in rows) {
+      it['remaining'] = (it['qty_ordered'] as int) - (sent[it['id']] ?? 0);
+    }
+
     return _Data(
-      items: (items as List).cast<Map<String, dynamic>>(),
-      dispatches: (dispatches as List).cast<Map<String, dynamic>>(),
+      items: rows,
+      dispatches: dispatches.cast<Map<String, dynamic>>(),
     );
   }
 
@@ -89,10 +103,29 @@ class _SupplierOrderDetailScreenState extends State<SupplierOrderDetailScreen> {
               else
                 for (final d in data.dispatches)
                   Card(
-                    child: ListTile(
-                      title: Text('Dispatch #${d['dispatch_no']}'),
-                      subtitle: Text('${d['status']}'.replaceAll('_', ' ')),
-                      trailing: Text('${d['dispatch_date'] ?? ''}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Dispatch #${d['dispatch_no']} · ${d['dispatch_date'] ?? ''}',
+                              style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text('${d['status']}'.replaceAll('_', ' ')),
+                          for (final line in (d['dispatch_items'] as List))
+                            for (final it in data.items)
+                              if (it['id'] == line['order_item_id'])
+                                Text('${it['description'] ?? it['product_code']} × ${line['qty_dispatched']}'),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            children: [
+                              DocThumb(label: 'Transport copy', url: d['dispatch_copy_image_url']),
+                              DocThumb(label: 'Your bill', url: d['dispatch_bill_image_url']),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
             ],
@@ -102,16 +135,34 @@ class _SupplierOrderDetailScreenState extends State<SupplierOrderDetailScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: FilledButton.icon(
-            icon: const Icon(Icons.local_shipping_outlined),
-            label: const Text('Create dispatch'),
-            onPressed: () async {
-              final items = (await _future).items;
-              if (!context.mounted) return;
-              final done = await Navigator.of(context).push<bool>(MaterialPageRoute(
-                builder: (_) => DispatchScreen(supplierOrderId: _soId, items: items),
-              ));
-              if (done == true) _reload();
+          child: FutureBuilder<_Data>(
+            future: _future,
+            builder: (context, snap) {
+              final items = snap.data?.items ?? const [];
+              final closed = so['status'] == 'closed';
+              final left = items.any((it) => (it['remaining'] as int) > 0);
+              return FilledButton.icon(
+                icon: const Icon(Icons.local_shipping_outlined),
+                label: Text(closed
+                    ? 'Order closed'
+                    : snap.hasData && !left
+                        ? 'Everything dispatched'
+                        : 'Create dispatch'),
+                onPressed: closed || !left
+                    ? null
+                    : () async {
+                        final done = await Navigator.of(context).push<bool>(MaterialPageRoute(
+                          builder: (_) => DispatchScreen(
+                            supplierOrderId: _soId,
+                            items: [
+                              for (final it in items)
+                                if ((it['remaining'] as int) > 0) it,
+                            ],
+                          ),
+                        ));
+                        if (done == true) _reload();
+                      },
+              );
             },
           ),
         ),

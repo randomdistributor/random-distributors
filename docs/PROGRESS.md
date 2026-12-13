@@ -62,6 +62,14 @@ Flutter Web build opened in a desktop browser.
       charge, rejects a still-pending payment (confirmed payments stay as wallet credit) and
       closes the supplier orders. `settle_order` now also returns ordered-but-never-dispatched
       quantity to stock.
+- [x] Dispatch and receipt rework (`0012_dispatch_guard.sql`, **needs applying**): supplier must
+      upload transport copy + bill and can only send what is left; buyer sees the transport copy
+      and records the quantity that actually arrived (with a note); admin order detail shows each
+      dispatch with both documents and sent vs received. Not yet tried on screen.
+- [ ] **Open decision:** who bears a short receipt (today the System: supplier is paid on
+      dispatched, buyer charged on received).
+- [ ] **Open decision:** how goods physically reach the buyer (via the System, direct, or own
+      transporter). A transport copy usually prints sender and receiver names.
 - [x] Each app keeps its own login session (`rd-admin-auth` / `rd-buyer-auth` /
       `rd-supplier-auth`). All three share one origin (distributor.randomai.in), so
       before this, logging in to one app silently switched the others to that user.

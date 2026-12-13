@@ -16,7 +16,7 @@ class DispatchScreen extends StatefulWidget {
 class _DispatchScreenState extends State<DispatchScreen> {
   late final Map<String, TextEditingController> _qty = {
     for (final it in widget.items)
-      it['id'] as String: TextEditingController(text: '${it['qty_ordered']}'),
+      it['id'] as String: TextEditingController(text: '${it['remaining']}'),
   };
 
   String? _copyUrl;
@@ -66,9 +66,9 @@ class _DispatchScreenState extends State<DispatchScreen> {
     final lines = <Map<String, dynamic>>[];
     for (final it in widget.items) {
       final q = int.tryParse(_qty[it['id']]!.text.trim()) ?? 0;
-      final ordered = (it['qty_ordered'] as int?) ?? 0;
-      if (q < 0 || q > ordered) {
-        setState(() => _error = 'Dispatch qty for ${it['product_code']} must be 0..$ordered');
+      final left = (it['remaining'] as int?) ?? 0;
+      if (q < 0 || q > left) {
+        setState(() => _error = 'Dispatch qty for ${it['product_code']} must be 0..$left');
         return;
       }
       if (q > 0) {
@@ -81,6 +81,10 @@ class _DispatchScreenState extends State<DispatchScreen> {
     }
     if (lines.isEmpty) {
       setState(() => _error = 'Enter a dispatch quantity for at least one item.');
+      return;
+    }
+    if (_copyUrl == null || _billUrl == null) {
+      setState(() => _error = 'Upload both the transport copy and your bill before dispatching.');
       return;
     }
     setState(() {
@@ -103,9 +107,15 @@ class _DispatchScreenState extends State<DispatchScreen> {
       final dispatchId = dispatch['id'] as String;
       // Supplier-order and order statuses (partially / fully dispatched) are set by a
       // database trigger from the actual quantities — see 0010_dispatch_status.sql.
-      await supabase.from('dispatch_items').insert([
-        for (final l in lines) {...l, 'dispatch_id': dispatchId},
-      ]);
+      try {
+        await supabase.from('dispatch_items').insert([
+          for (final l in lines) {...l, 'dispatch_id': dispatchId},
+        ]);
+      } catch (_) {
+        // don't leave an empty dispatch behind if the quantities are refused
+        await supabase.from('dispatches').delete().eq('id', dispatchId);
+        rethrow;
+      }
 
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -137,7 +147,7 @@ class _DispatchScreenState extends State<DispatchScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(it['description'] ?? it['product_code'] ?? ''),
-                              Text('Ordered ${it['qty_ordered']}',
+                              Text('Ordered ${it['qty_ordered']} · left to send ${it['remaining']}',
                                   style: Theme.of(context).textTheme.bodySmall),
                             ],
                           ),
@@ -161,9 +171,9 @@ class _DispatchScreenState extends State<DispatchScreen> {
           const SizedBox(height: 6),
           Row(
             children: [
-              Expanded(child: _docTile('Dispatch copy', _copyUrl, _uploadingCopy, () => _upload(bill: false))),
+              Expanded(child: _docTile('Transport copy', _copyUrl, _uploadingCopy, () => _upload(bill: false))),
               const SizedBox(width: 12),
-              Expanded(child: _docTile('Dispatch bill', _billUrl, _uploadingBill, () => _upload(bill: true))),
+              Expanded(child: _docTile('Your bill', _billUrl, _uploadingBill, () => _upload(bill: true))),
             ],
           ),
           if (_error != null) ...[

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/doc_thumb.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final Map<String, dynamic> order;
@@ -63,7 +64,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       settlementError = '$e';
     }
 
+    final dispatches = await supabase
+        .from('dispatches')
+        .select('dispatch_no, status, dispatch_date, dispatch_copy_image_url, '
+            'dispatch_bill_image_url, supplier_orders!inner(order_id, suppliers(name)), '
+            'dispatch_items(qty_dispatched, order_item_id, order_items(products(product_code))), '
+            'receipts(confirmed_at, notes, receipt_items(order_item_id, qty_received))')
+        .eq('supplier_orders.order_id', _orderId)
+        .order('dispatch_no');
+
     return _Data(
+      dispatches: (dispatches as List).cast<Map<String, dynamic>>(),
       items: (items as List).cast<Map<String, dynamic>>(),
       payments: (payments as List).cast<Map<String, dynamic>>(),
       order: order,
@@ -294,12 +305,74 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
 
               const SizedBox(height: 16),
+              Text('Dispatches', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              if (data.dispatches.isEmpty)
+                const Card(
+                  child: Padding(padding: EdgeInsets.all(16), child: Text('Nothing dispatched yet.')),
+                )
+              else
+                for (final d in data.dispatches) _dispatchCard(d),
+
+              const SizedBox(height: 16),
               Text('Settlement', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 6),
               _settlementSection(data),
             ],
           );
         },
+      ),
+    );
+  }
+
+  /// What the supplier sent (with both documents) against what the buyer recorded.
+  Widget _dispatchCard(Map<String, dynamic> d) {
+    final receipts = [
+      for (final r in (d['receipts'] as List))
+        if (r['confirmed_at'] != null) r,
+    ];
+    final receipt = receipts.isEmpty ? null : receipts.last;
+    int? received(String itemId) {
+      if (receipt == null) return null;
+      for (final line in (receipt['receipt_items'] as List)) {
+        if (line['order_item_id'] == itemId) return line['qty_received'] as int;
+      }
+      return 0;
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                'Dispatch #${d['dispatch_no']} · ${d['supplier_orders']?['suppliers']?['name'] ?? ''}'
+                ' · ${d['dispatch_date'] ?? ''}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            for (final line in (d['dispatch_items'] as List))
+              Builder(builder: (context) {
+                final got = received(line['order_item_id'] as String);
+                final sent = line['qty_dispatched'] as int;
+                return Text(
+                  '${line['order_items']?['products']?['product_code'] ?? ''}: sent $sent, '
+                  '${got == null ? 'buyer has not confirmed' : 'received $got'}'
+                  '${got != null && got < sent ? '  (${sent - got} SHORT)' : ''}',
+                  style: TextStyle(color: got != null && got < sent ? Colors.red.shade700 : null),
+                );
+              }),
+            if (receipt?['notes'] != null) Text('Buyer note: ${receipt['notes']}'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                DocThumb(label: 'Transport copy', url: d['dispatch_copy_image_url']),
+                DocThumb(label: 'Supplier bill', url: d['dispatch_bill_image_url']),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -447,7 +520,9 @@ class _Data {
   final List<Map<String, dynamic>> preview;
   final List<Map<String, dynamic>> settled;
   final String? settlementError;
+  final List<Map<String, dynamic>> dispatches;
   _Data({
+    required this.dispatches,
     required this.items,
     required this.payments,
     required this.order,

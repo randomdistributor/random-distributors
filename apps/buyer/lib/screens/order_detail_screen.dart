@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/doc_thumb.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final Map<String, dynamic> order;
@@ -45,11 +46,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ? <Map<String, dynamic>>[]
         : ((await supabase
                     .from('buyer_dispatch_items')
-                    .select('dispatch_id, product_code, description, qty_dispatched')
+                    .select('dispatch_id, order_item_id, product_code, description, qty_dispatched')
                     .inFilter('dispatch_id', [for (final d in dispatchList) d['id']])) as List)
             .cast<Map<String, dynamic>>();
 
+    // what the buyer has already recorded as received, per dispatch and order line
+    final received = <String, Map<String, int>>{};
+    if (dispatchList.isNotEmpty) {
+      final receipts = await supabase
+          .from('receipts')
+          .select('dispatch_id, receipt_items(order_item_id, qty_received)')
+          .inFilter('dispatch_id', [for (final d in dispatchList) d['id']])
+          .not('confirmed_at', 'is', null);
+      for (final r in (receipts as List)) {
+        received[r['dispatch_id'] as String] = {
+          for (final line in (r['receipt_items'] as List))
+            line['order_item_id'] as String: line['qty_received'] as int,
+        };
+      }
+    }
+
     return _OrderData(
+      received: received,
       items: (items as List).cast<Map<String, dynamic>>(),
       dispatches: dispatchList,
       dispatchItems: dispatchItems,
@@ -63,41 +81,43 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     setState(() => _future = Future.value(d));
   }
 
-  Future<void> _confirmReceipt(Map<String, dynamic> dispatch) async {
+  Future<void> _confirmReceipt(
+      Map<String, dynamic> dispatch, List<Map<String, dynamic>> lines) async {
+    final result = await showDialog<_Receipt>(
+      context: context,
+      builder: (_) => _ReceiveDialog(lines: lines),
+    );
+    if (result == null) return;
+
     try {
       final buyer = await supabase
           .from('buyers')
           .select('id')
           .eq('profile_id', supabase.auth.currentUser!.id)
           .single();
-      final dItems = await supabase
-          .from('buyer_dispatch_items')
-          .select('order_item_id, qty_dispatched')
-          .eq('dispatch_id', dispatch['id']);
-
+      // Save the lines first and mark the receipt confirmed last, so a failure
+      // half way never counts as a confirmed receipt of nothing.
       final receipt = await supabase
           .from('receipts')
           .insert({
             'dispatch_id': dispatch['id'],
             'buyer_id': buyer['id'],
-            'confirmed_at': DateTime.now().toIso8601String(),
+            'notes': result.note.isEmpty ? null : result.note,
           })
           .select('id')
           .single();
-
-      final rows = [
-        for (final di in (dItems as List))
-          {
-            'receipt_id': receipt['id'],
-            'order_item_id': di['order_item_id'],
-            'qty_received': di['qty_dispatched'],
-          }
-      ];
-      if (rows.isNotEmpty) await supabase.from('receipt_items').insert(rows);
+      await supabase.from('receipt_items').insert([
+        for (final entry in result.quantities.entries)
+          {'receipt_id': receipt['id'], 'order_item_id': entry.key, 'qty_received': entry.value},
+      ]);
+      await supabase
+          .from('receipts')
+          .update({'confirmed_at': DateTime.now().toIso8601String()})
+          .eq('id', receipt['id']);
 
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Receipt confirmed')));
+            .showSnackBar(const SnackBar(content: Text('Receipt recorded')));
         _reload();
       }
     } catch (e) {
@@ -218,16 +238,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   children: [
                                     Expanded(
                                         child: Text(di['description'] ?? di['product_code'] ?? '')),
-                                    Text('× ${di['qty_dispatched']}',
+                                    Text(
+                                        data.received[d['id']] == null
+                                            ? 'Sent ${di['qty_dispatched']}'
+                                            : 'Received ${data.received[d['id']]![di['order_item_id']] ?? 0} of ${di['qty_dispatched']}',
                                         style: const TextStyle(fontWeight: FontWeight.w600)),
                                   ],
                                 ),
                               ),
                           const SizedBox(height: 8),
-                          if (d['status'] != 'received')
+                          DocThumb(label: 'Transport copy', url: d['dispatch_copy_image_url']),
+                          const SizedBox(height: 8),
+                          if (d['status'] != 'received' && data.received[d['id']] == null)
                             FilledButton.tonal(
-                              onPressed: () => _confirmReceipt(d),
-                              child: const Text('Confirm receipt'),
+                              onPressed: () => _confirmReceipt(d, [
+                                for (final di in data.dispatchItems)
+                                  if (di['dispatch_id'] == d['id']) di,
+                              ]),
+                              child: const Text('Record what arrived'),
                             ),
                         ],
                       ),
@@ -241,13 +269,89 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 }
 
+class _Receipt {
+  final Map<String, int> quantities;
+  final String note;
+  _Receipt(this.quantities, this.note);
+}
+
+/// Asks how much of each item actually arrived; defaults to everything sent.
+class _ReceiveDialog extends StatefulWidget {
+  final List<Map<String, dynamic>> lines;
+  const _ReceiveDialog({required this.lines});
+
+  @override
+  State<_ReceiveDialog> createState() => _ReceiveDialogState();
+}
+
+class _ReceiveDialogState extends State<_ReceiveDialog> {
+  late final Map<String, TextEditingController> _qty = {
+    for (final l in widget.lines)
+      l['order_item_id'] as String: TextEditingController(text: '${l['qty_dispatched']}'),
+  };
+  final _note = TextEditingController();
+  String? _error;
+
+  void _save() {
+    final quantities = <String, int>{};
+    for (final l in widget.lines) {
+      final sent = l['qty_dispatched'] as int;
+      final q = int.tryParse(_qty[l['order_item_id']]!.text.trim());
+      if (q == null || q < 0 || q > sent) {
+        setState(() => _error = 'Enter 0 to $sent for ${l['product_code']}.');
+        return;
+      }
+      quantities[l['order_item_id'] as String] = q;
+    }
+    Navigator.pop(context, _Receipt(quantities, _note.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('What arrived?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Lower a number if something is missing or damaged. '
+                'This cannot be changed later.'),
+            for (final l in widget.lines)
+              TextField(
+                controller: _qty[l['order_item_id']],
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                    labelText: '${l['description'] ?? l['product_code']} (sent ${l['qty_dispatched']})'),
+              ),
+            TextField(
+              controller: _note,
+              decoration: const InputDecoration(labelText: 'Note (what was wrong)'),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
+        FilledButton(onPressed: _save, child: const Text('Confirm')),
+      ],
+    );
+  }
+}
+
 class _OrderData {
+  final Map<String, Map<String, int>> received;
   final List<Map<String, dynamic>> items;
   final List<Map<String, dynamic>> dispatches;
   final List<Map<String, dynamic>> dispatchItems;
   final List<Map<String, dynamic>> payments;
   final String status;
   _OrderData({
+    required this.received,
     required this.items,
     required this.dispatches,
     required this.dispatchItems,
